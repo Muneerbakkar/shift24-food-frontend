@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   CheckCircle2, 
   Plus, 
@@ -34,6 +34,16 @@ import {
   updateBackendPlan, 
   deleteBackendPlan 
 } from '../../services/api';
+import {
+  PlanCard,
+  NUTRITION_FIELDS,
+  parseNutritionValues,
+  splitPlanBenefits,
+  buildPlanBenefits,
+  normalizeCalories,
+  stripGramUnit,
+  type NutritionKey
+} from '../../components/plans/PlanCard';
 import toast from 'react-hot-toast';
 import { showConfirmToast } from '../../utils/confirmToast';
 
@@ -43,6 +53,48 @@ interface AdminSubscriptionPageEditorProps {
   setSelectedPlanId: (id: string) => void;
   onPlansUpdated: (plans: AdminPlanConfig[]) => void;
 }
+
+/** The macro + perk fields that make up a "Choose Your Path" card body. */
+type PlanCardFields = {
+  protein: string;
+  carbohydrates: string;
+  fat: string;
+  fibre: string;
+  extrasText: string;
+};
+
+const EMPTY_NUTRITION: Record<NutritionKey, string> = {
+  protein: '',
+  carbohydrates: '',
+  fat: '',
+  fibre: ''
+};
+
+const benefitsToFormFields = (benefits: string[] = []): PlanCardFields => {
+  const values = parseNutritionValues(benefits);
+  const { extras } = splitPlanBenefits(benefits);
+  return {
+    protein: stripGramUnit(values.protein),
+    carbohydrates: stripGramUnit(values.carbohydrates),
+    fat: stripGramUnit(values.fat),
+    fibre: stripGramUnit(values.fibre),
+    extrasText: extras.join('\n')
+  };
+};
+
+const formFieldsToBenefits = (fields: PlanCardFields): string[] =>
+  buildPlanBenefits(
+    {
+      protein: fields.protein,
+      carbohydrates: fields.carbohydrates,
+      fat: fields.fat,
+      fibre: fields.fibre
+    },
+    fields.extrasText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+  );
 
 export function AdminSubscriptionPageEditor({
   plans,
@@ -63,8 +115,7 @@ export function AdminSubscriptionPageEditor({
     active: boolean;
     popular: boolean;
     badge: string;
-    benefitsText: string;
-  }>({
+  } & PlanCardFields>({
     title: '',
     subtitle: '',
     pricePerWeek: 3000,
@@ -74,7 +125,8 @@ export function AdminSubscriptionPageEditor({
     active: true,
     popular: false,
     badge: 'MOST POPULAR',
-    benefitsText: ''
+    ...EMPTY_NUTRITION,
+    extrasText: ''
   });
 
   const [mealOptions, setMealOptions] = useState<IMealOption[]>(DEFAULT_MEAL_OPTIONS);
@@ -91,17 +143,17 @@ export function AdminSubscriptionPageEditor({
     dailyCommission: number;
     calories: string;
     description: string;
-    benefitsText: string;
     popular: boolean;
     badge: string;
-  }>({
+  } & PlanCardFields>({
     title: '',
     subtitle: 'Customize your daily meal routine and subscription duration. The longer you commit, the more you save.',
     pricePerWeek: 3000,
     dailyCommission: 100,
     calories: '1500 - 2000 kcal/day',
     description: 'Freshly prepared meals crafted to meet your goals.',
-    benefitsText: 'High protein\nBalanced macros\nNutrient dense',
+    ...EMPTY_NUTRITION,
+    extrasText: 'High protein\nBalanced macros\nNutrient dense',
     popular: false,
     badge: 'MOST POPULAR'
   });
@@ -163,14 +215,16 @@ export function AdminSubscriptionPageEditor({
         subtitle: activePlan.subtitle || 'Customize your daily meal routine and subscription duration. The longer you commit, the more you save.',
         pricePerWeek: activePlan.pricePerWeek || 3000,
         dailyCommission: activePlan.dailyCommission !== undefined ? Number(activePlan.dailyCommission) : 100,
-        calories: activePlan.calories || '1200 - 1500 kcal/day',
+        calories: normalizeCalories(activePlan.calories || '1200 - 1500 kcal/day'),
         description: activePlan.description || '',
         active: activePlan.active !== false,
         popular: Boolean(activePlan.popular),
         badge: activePlan.popular ? (activePlan.badge || 'MOST POPULAR') : '',
-        benefitsText: (activePlan.benefits && activePlan.benefits.length > 0)
-          ? activePlan.benefits.join('\n')
-          : 'High protein\nLow carb\nMetabolism boosting'
+        ...benefitsToFormFields(
+          activePlan.benefits && activePlan.benefits.length > 0
+            ? activePlan.benefits
+            : ['High protein', 'Low carb', 'Metabolism boosting']
+        )
       });
       setMealOptions(activePlan.mealOptions && activePlan.mealOptions.length > 0 ? activePlan.mealOptions : DEFAULT_MEAL_OPTIONS);
       const rawOptions = activePlan.durationOptions && activePlan.durationOptions.length > 0 ? activePlan.durationOptions : DEFAULT_DURATION_OPTIONS;
@@ -179,10 +233,28 @@ export function AdminSubscriptionPageEditor({
     }
   }, [activePlan]);
 
+  // Exactly what the homepage card will render with the current edits.
+  const previewPlan: AdminPlanConfig = useMemo(
+    () => ({
+      ...(activePlan || ({} as AdminPlanConfig)),
+      id: activePlan?.id || 'preview',
+      title: planForm.title.trim() || 'Plan Name',
+      subtitle: planForm.subtitle,
+      description: planForm.description,
+      pricePerWeek: Number(planForm.pricePerWeek) || 0,
+      calories: normalizeCalories(planForm.calories),
+      benefits: formFieldsToBenefits(planForm),
+      active: planForm.active,
+      popular: planForm.popular,
+      badge: planForm.badge
+    }),
+    [activePlan, planForm]
+  );
+
   const getPlanIcon = (planId: string, title?: string) => {
     const key = `${planId || ''} ${title || ''}`.toLowerCase();
     if (key.includes('loss') || key.includes('shed') || key.includes('burn')) return <Flame className="w-4 h-4 text-rose-500" />;
-    if (key.includes('gain') || key.includes('muscle') || key.includes('bulk')) return <TrendingUp className="w-4 h-4 text-amber-500" />;
+    if (key.includes('gain') || key.includes('muscle') || key.includes('bulk')) return <TrendingUp className="w-4 h-4 text-orange-500" />;
     if (key.includes('balance') || key.includes('maintain') || key.includes('scale')) return <Scale className="w-4 h-4 text-emerald-500" />;
     return <Sparkles className="w-4 h-4 text-sky-500" />;
   };
@@ -256,8 +328,9 @@ export function AdminSubscriptionPageEditor({
       subtitle: planForm.subtitle.trim() || activePlan.subtitle,
       pricePerWeek: Number(planForm.pricePerWeek) || activePlan.pricePerWeek,
       dailyCommission: Number(planForm.dailyCommission) >= 0 ? Number(planForm.dailyCommission) : (activePlan.dailyCommission ?? 100),
-      calories: planForm.calories.trim() || activePlan.calories,
+      calories: normalizeCalories(planForm.calories.trim()) || activePlan.calories,
       description: planForm.description.trim() || activePlan.description,
+      benefits: formFieldsToBenefits(planForm),
       popular: Boolean(planForm.popular),
       badge: planForm.popular ? (planForm.badge.trim() || 'MOST POPULAR') : '',
       active: planForm.active !== false,
@@ -352,10 +425,7 @@ export function AdminSubscriptionPageEditor({
 
     const sortedDurationOptions = [...durationOptions].sort((a, b) => (Number(a.days) || 0) - (Number(b.days) || 0));
 
-    const benefits = planForm.benefitsText
-      .split('\n')
-      .map(b => b.trim())
-      .filter(Boolean);
+    const benefits = formFieldsToBenefits(planForm);
 
     const updatedPlan: AdminPlanConfig = {
       ...activePlan,
@@ -363,7 +433,7 @@ export function AdminSubscriptionPageEditor({
       subtitle: planForm.subtitle.trim(),
       pricePerWeek: Number(planForm.pricePerWeek) || 3000,
       dailyCommission: Number(planForm.dailyCommission) >= 0 ? Number(planForm.dailyCommission) : 100,
-      calories: planForm.calories.trim(),
+      calories: normalizeCalories(planForm.calories.trim()),
       description: planForm.description.trim(),
       benefits: benefits.length > 0 ? benefits : (activePlan.benefits || []),
       popular: Boolean(planForm.popular),
@@ -447,7 +517,8 @@ export function AdminSubscriptionPageEditor({
       dailyCommission: getAdminCommissionRate(),
       calories: '1500 - 2000 kcal/day',
       description: 'Freshly prepared meals crafted to meet your goals.',
-      benefitsText: 'High protein\nBalanced macros\nNutrient dense',
+      ...EMPTY_NUTRITION,
+      extrasText: 'High protein\nBalanced macros\nNutrient dense',
       popular: false,
       badge: 'MOST POPULAR'
     });
@@ -466,10 +537,7 @@ export function AdminSubscriptionPageEditor({
     const existing = plans.find(p => p.id === slug);
     const finalId = existing ? `${slug}-${Date.now().toString().slice(-4)}` : slug;
 
-    const benefits = addPlanForm.benefitsText
-      .split('\n')
-      .map(b => b.trim())
-      .filter(Boolean);
+    const benefits = formFieldsToBenefits(addPlanForm);
 
     const newPlanObj: AdminPlanConfig = {
       id: finalId,
@@ -478,7 +546,7 @@ export function AdminSubscriptionPageEditor({
       description: addPlanForm.description.trim(),
       pricePerWeek: Number(addPlanForm.pricePerWeek) || 3000,
       dailyCommission: Number(addPlanForm.dailyCommission) >= 0 ? Number(addPlanForm.dailyCommission) : 100,
-      calories: addPlanForm.calories.trim() || '1500 - 2000 kcal/day',
+      calories: normalizeCalories(addPlanForm.calories.trim()) || '1500 - 2000 kcal/day',
       benefits: benefits.length > 0 ? benefits : ['High protein', 'Balanced macros'],
       durationOptions: DEFAULT_DURATION_OPTIONS,
       mealOptions: DEFAULT_MEAL_OPTIONS,
@@ -833,10 +901,10 @@ export function AdminSubscriptionPageEditor({
           <div>
             <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
               <Sliders className="w-4 h-4 text-emerald-600" />
-              <span>Page Header & Plan Information (&quot;Choose Your Path&quot; Card)</span>
+              <span>Homepage Card Content (&quot;Choose Your Path&quot;)</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Edit the title, price, benefits, and homepage highlights for this meal plan.
+              Edit the card title, calories, nutrition rows and highlights. The live preview updates as you type.
             </p>
           </div>
 
@@ -853,7 +921,8 @@ export function AdminSubscriptionPageEditor({
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-5 items-start">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           <div>
             <label className="block font-bold text-slate-700 mb-1">Plan Title</label>
             <input
@@ -912,14 +981,17 @@ export function AdminSubscriptionPageEditor({
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Calories Target</label>
+            <label className="block font-bold text-slate-700 mb-1">Daily Calories (kcal)</label>
             <input
               type="text"
               value={planForm.calories}
               onChange={(e) => setPlanForm({ ...planForm, calories: e.target.value })}
               className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:bg-white focus:border-emerald-500 focus:outline-hidden"
-              placeholder="1200 - 1500 kcal/day"
+              placeholder="1,402 kcal"
             />
+            <span className="text-[11px] text-slate-400 mt-1 block">
+              Shown in the card&apos;s emerald calorie strip. &quot;kcal&quot; is added automatically.
+            </span>
           </div>
 
           <div>
@@ -933,19 +1005,59 @@ export function AdminSubscriptionPageEditor({
             />
           </div>
 
-          <div className="md:col-span-2">
+          <div className="md:col-span-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-3">
+              <div>
+                <span className="block font-bold text-slate-700">Daily Nutrition (per day)</span>
+                <span className="text-[11px] text-slate-400">
+                  These four values render as the icon rows on the homepage card.
+                </span>
+              </div>
+              <span className="self-start sm:self-auto text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                Nutrition Table
+              </span>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {NUTRITION_FIELDS.map((field) => {
+                const FieldIcon = field.icon;
+                return (
+                  <div key={field.key}>
+                    <label className="flex items-center gap-1.5 font-bold text-slate-600 mb-1">
+                      <FieldIcon className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2.2} />
+                      {field.label}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={planForm[field.key]}
+                        onChange={(e) => setPlanForm({ ...planForm, [field.key]: e.target.value })}
+                        className="w-full pl-3.5 pr-7 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-slate-800 focus:border-emerald-500 focus:outline-hidden"
+                        placeholder="0"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
+                        g
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="md:col-span-3">
             <label className="block font-bold text-slate-700 mb-1">
-              Card Benefits / Bullet Points (One per line)
+              Extra Card Highlights (One per line, optional)
             </label>
             <textarea
-              rows={3}
-              value={planForm.benefitsText}
-              onChange={(e) => setPlanForm({ ...planForm, benefitsText: e.target.value })}
+              rows={2}
+              value={planForm.extrasText}
+              onChange={(e) => setPlanForm({ ...planForm, extrasText: e.target.value })}
               className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:bg-white focus:border-emerald-500 focus:outline-hidden"
-              placeholder="High protein&#10;Low carb&#10;Metabolism boosting"
+              placeholder="Free daily delivery&#10;Chef-crafted meals"
             />
             <span className="text-[11px] text-slate-400 mt-1 block">
-              These appear as green checkmark bullets on the homepage &quot;Choose Your Path&quot; card.
+              Shown as green checkmark bullets under the nutrition rows. Leave blank if the card only needs macros.
             </span>
           </div>
 
@@ -984,7 +1096,7 @@ export function AdminSubscriptionPageEditor({
                 <span className="text-emerald-950 font-extrabold">Highlight as "Most Popular" Plan on Homepage</span>
               </label>
               <p className="text-[11px] text-slate-500 mt-0.5 ml-6">
-                Only this single plan will show the highlighted card style and badge on the homepage "Choose Your Path" section.
+                Only this plan gets the emerald ring, shadow and badge. Every card keeps the same light theme.
               </p>
             </div>
 
@@ -1001,6 +1113,30 @@ export function AdminSubscriptionPageEditor({
               </div>
             )}
           </div>
+          </div>
+
+          <aside className="xl:sticky xl:top-6 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                Live Homepage Card
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-700">
+                <Sparkles className="w-3 h-3" />
+                Preview
+              </span>
+            </div>
+            <div className="mx-auto w-full max-w-sm">
+              <PlanCard
+                plan={previewPlan}
+                isFeatured={Boolean(planForm.popular)}
+                onSelect={() => {}}
+                preview
+              />
+            </div>
+            <p className="mt-3 text-center text-[11px] leading-relaxed text-slate-400">
+              Exactly how this card appears in the homepage &quot;Choose Your Path&quot; section.
+            </p>
+          </aside>
         </div>
       </div>
 
@@ -1639,41 +1775,76 @@ export function AdminSubscriptionPageEditor({
                 />
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Calories Target</label>
-                <input
-                  type="text"
-                  value={addPlanForm.calories}
-                  onChange={(e) => setAddPlanForm({ ...addPlanForm, calories: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-800"
-                  placeholder="1400 - 1600 kcal/day"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Daily Calories (kcal)</label>
+                  <input
+                    type="text"
+                    value={addPlanForm.calories}
+                    onChange={(e) => setAddPlanForm({ ...addPlanForm, calories: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-800"
+                    placeholder="1,402 kcal"
+                  />
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    Shown in the card&apos;s emerald calorie strip.
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Short Description</label>
+                  <input
+                    type="text"
+                    value={addPlanForm.description}
+                    onChange={(e) => setAddPlanForm({ ...addPlanForm, description: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-800"
+                    placeholder="Freshly prepared meals crafted to meet your goals."
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Short Description</label>
-                <input
-                  type="text"
-                  value={addPlanForm.description}
-                  onChange={(e) => setAddPlanForm({ ...addPlanForm, description: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-800"
-                  placeholder="Freshly prepared meals crafted to meet your goals."
-                />
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <span className="block font-bold text-slate-700 mb-2">Daily Nutrition (per day)</span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {NUTRITION_FIELDS.map((field) => {
+                    const FieldIcon = field.icon;
+                    return (
+                      <div key={field.key}>
+                        <label className="flex items-center gap-1.5 font-bold text-slate-600 mb-1">
+                          <FieldIcon className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2.2} />
+                          {field.label}
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={addPlanForm[field.key]}
+                            onChange={(e) => setAddPlanForm({ ...addPlanForm, [field.key]: e.target.value })}
+                            className="w-full pl-3 pr-7 py-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-800"
+                            placeholder="0"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                            g
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  Card Benefits / Bullet Points (One per line)
+                  Extra Card Highlights (One per line, optional)
                 </label>
                 <textarea
-                  rows={3}
-                  value={addPlanForm.benefitsText}
-                  onChange={(e) => setAddPlanForm({ ...addPlanForm, benefitsText: e.target.value })}
+                  rows={2}
+                  value={addPlanForm.extrasText}
+                  onChange={(e) => setAddPlanForm({ ...addPlanForm, extrasText: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-800"
-                  placeholder="High protein&#10;Low carb&#10;Metabolism boosting"
+                  placeholder="Free daily delivery&#10;Chef-crafted meals"
                 />
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
-                  These appear as checkmark bullet points on the homepage &quot;Choose Your Path&quot; card.
+                  Shown as green checkmark bullets under the nutrition rows.
                 </span>
               </div>
 
@@ -1681,7 +1852,7 @@ export function AdminSubscriptionPageEditor({
                 <div>
                   <span className="font-extrabold text-emerald-950 block">Highlight as &quot;Most Popular&quot; Card</span>
                   <span className="text-[11px] text-emerald-700 block">
-                    Shows the prominent green card on the homepage &quot;Choose Your Path&quot;
+                    Adds the emerald ring, shadow and badge on the homepage card
                   </span>
                 </div>
                 <input
