@@ -69,27 +69,38 @@ function formatFoodItem(item: any, planId: string) {
   };
 }
 
+// The dish catalog is one shared menu: every plan (Weight Loss, Weight Gain,
+// Balance) serves the same dishes. Older data could contain more than one row
+// for a day/slot (one per plan), so keep a single deterministic dish per day.
+export function getSharedMenuFoods(foods: any[], mealType: 'breakfast' | 'lunch' | 'dinner') {
+  const normalizedMealType = (mealType || '').trim().toLowerCase();
+  const seenDays = new Set<number>();
+
+  return [...foods]
+    .filter(f => (f.mealType || '').trim().toLowerCase() === normalizedMealType)
+    .sort((a, b) => {
+      const dayDiff = Number(a.day) - Number(b.day);
+      if (dayDiff !== 0) return dayDiff;
+      return String(a.planId || '').localeCompare(String(b.planId || ''));
+    })
+    .filter(f => {
+      const day = Number(f.day);
+      if (seenDays.has(day)) return false;
+      seenDays.add(day);
+      return true;
+    });
+}
+
 export function getFoodForPlanAndDay(planId: string, day: number, mealType: 'breakfast' | 'lunch' | 'dinner', customFoods?: any[]) {
   const foods = customFoods && customFoods.length > 0 ? customFoods : getAdminFoods();
-  const normalizedPlanId = (planId || '').trim().toLowerCase();
-  const normalizedMealType = (mealType || '').trim().toLowerCase();
+  const mealFoods = getSharedMenuFoods(foods, mealType);
 
-  if (!normalizedPlanId) return null;
-
-  // Only dishes explicitly assigned to this plan are valid. Falling back to
-  // another plan (or to the whole catalog) made every goal show the same menu.
-  const planFoods = foods.filter(f => {
-    const fPlan = (f.planId || (f as any).id || '').trim().toLowerCase();
-    const fMeal = (f.mealType || '').trim().toLowerCase();
-    return fPlan === normalizedPlanId && fMeal === normalizedMealType;
-  }).sort((a, b) => Number(a.day) - Number(b.day));
-
-  if (planFoods.length === 0) return null;
+  if (mealFoods.length === 0) return null;
 
   // Prefer the dish scheduled for this exact day; otherwise cycle through the
-  // days that actually exist for this plan.
-  const exactMatch = planFoods.find(f => Number(f.day) === Number(day));
-  const cycleMatch = exactMatch || planFoods[(day - 1) % planFoods.length];
+  // shared menu days so longer plans keep showing real dishes.
+  const exactMatch = mealFoods.find(f => Number(f.day) === Number(day));
+  const cycleMatch = exactMatch || mealFoods[(day - 1) % mealFoods.length];
   return formatFoodItem(cycleMatch, planId);
 }
 
@@ -496,15 +507,9 @@ export function PlanMenu() {
     ? Number(matchedDuration.days)
     : (!isNaN(rawParsed) && rawParsed > 0 && rawParsed <= 90 ? rawParsed : 7);
 
-  // Find all foods in database for this plan - NO DUMMY DATA. Each goal has
-  // its own dishes; another plan's items are never mixed in.
-  const resolvedPlanKey = resolvedPlanId.toLowerCase().trim();
-  const planDbFoods = dbFoods.filter(f => (f.planId || '').toLowerCase().trim() === resolvedPlanKey);
-
-  // Filter only items actually added in the database for the selected meal type, sorted by day
-  const displayedMeals = planDbFoods
-    .filter(f => (f.mealType || '').toLowerCase().trim() === selectedMealType)
-    .sort((a, b) => Number(a.day) - Number(b.day))
+  // One shared menu for every goal - NO DUMMY DATA. The database holds a single
+  // dish catalog, so Weight Loss, Weight Gain and Balance all show these dishes.
+  const displayedMeals = getSharedMenuFoods(dbFoods, selectedMealType)
     .map(item => formatFoodItem(item, resolvedPlanId));
 
   const durationOptions = (plan as any).durationOptions || DEFAULT_DURATION_OPTIONS;
