@@ -1190,8 +1190,10 @@ export const getPlanSortRank = (p: any): number => {
   const title = String(p?.title || '').toLowerCase();
   if (id.includes('healthy') || title.includes('healthy')) return 0;
   if (id.includes('loss') || title.includes('loss')) return 1;
-  if (id.includes('gain') || title.includes('gain')) return 2;
-  if (id.includes('balance') || title.includes('balance') || id.includes('maintain') || title.includes('maintain') || id.includes('scale')) return 3;
+  // Balance sits in the middle of Loss and Gain so the "maintain" plan is
+  // the centre card on the homepage and the middle chip in the admin row.
+  if (id.includes('balance') || title.includes('balance') || id.includes('maintain') || title.includes('maintain') || id.includes('scale')) return 2;
+  if (id.includes('gain') || title.includes('gain')) return 3;
   return Number(p?.order) || 99;
 };
 
