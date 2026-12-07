@@ -248,13 +248,9 @@ export function PlanCard({
       )}
 
       <div className="mt-auto pt-5">
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-2xl font-extrabold text-slate-900 md:text-3xl">₹{plan.pricePerWeek}</span>
-          <span className="text-sm font-medium text-slate-400">/week</span>
-        </div>
         <button
           onClick={onSelect}
-          className={`mt-3 w-full rounded-xl py-3 text-sm font-bold transition-colors md:text-base ${
+          className={`w-full rounded-xl py-3 text-sm font-bold transition-colors md:text-base ${
             isFeatured
               ? 'bg-emerald-600 text-white hover:bg-emerald-700'
               : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
