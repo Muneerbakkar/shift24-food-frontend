@@ -71,61 +71,26 @@ function formatFoodItem(item: any, planId: string) {
 
 export function getFoodForPlanAndDay(planId: string, day: number, mealType: 'breakfast' | 'lunch' | 'dinner', customFoods?: any[]) {
   const foods = customFoods && customFoods.length > 0 ? customFoods : getAdminFoods();
-  const normalizedPlanId = (planId || 'healthy-food').trim().toLowerCase();
+  const normalizedPlanId = (planId || '').trim().toLowerCase();
   const normalizedMealType = (mealType || '').trim().toLowerCase();
 
-  // Helper to match plan IDs
-  const matchPlan = (fPlan: string) => {
-    const p = fPlan.toLowerCase().trim();
-    return p === normalizedPlanId || p === 'all' || 
-      (normalizedPlanId === 'healthy-food' && (p === 'balance' || p === 'healthy_food')) || 
-      (normalizedPlanId === 'balance' && (p === 'healthy-food' || p === 'healthy_food'));
-  };
+  if (!normalizedPlanId) return null;
 
-  // 1. Direct match for exact plan, day, mealType
-  const exactMatch = foods.find(f => {
-    const fPlan = (f.planId || (f as any).id || '').trim().toLowerCase();
-    const fMeal = (f.mealType || '').trim().toLowerCase();
-    return matchPlan(fPlan) && Number(f.day) === Number(day) && fMeal === normalizedMealType;
-  });
-  if (exactMatch) {
-    return formatFoodItem(exactMatch, planId);
-  }
-
-  // 2. Cycle through other scheduled days for this plan & mealType
+  // Only dishes explicitly assigned to this plan are valid. Falling back to
+  // another plan (or to the whole catalog) made every goal show the same menu.
   const planFoods = foods.filter(f => {
     const fPlan = (f.planId || (f as any).id || '').trim().toLowerCase();
     const fMeal = (f.mealType || '').trim().toLowerCase();
-    return matchPlan(fPlan) && fMeal === normalizedMealType;
+    return fPlan === normalizedPlanId && fMeal === normalizedMealType;
   }).sort((a, b) => Number(a.day) - Number(b.day));
 
-  if (planFoods.length > 0) {
-    const cycleMatch = planFoods[(day - 1) % planFoods.length];
-    return formatFoodItem(cycleMatch, planId);
-  }
+  if (planFoods.length === 0) return null;
 
-  // 3. Fallback to any food matching mealType across catalog
-  const mealTypeFoods = foods.filter(f => {
-    const fMeal = (f.mealType || '').trim().toLowerCase();
-    return fMeal === normalizedMealType;
-  }).sort((a, b) => Number(a.day) - Number(b.day));
-
-  if (mealTypeFoods.length > 0) {
-    const cycleMatch = mealTypeFoods[(day - 1) % mealTypeFoods.length];
-    return formatFoodItem(cycleMatch, planId);
-  }
-
-  // 4. Clean freshly prepared fallback
-  return {
-    name: `${mealType.charAt(0).toUpperCase() + mealType.slice(1)} Special`,
-    cals: '450 kcal',
-    desc: `Freshly prepared meal tailored for the ${planId} plan.`,
-    image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=800',
-    benefits: ['Freshly Prepared', 'Balanced Nutrition', 'High Quality Ingredients'],
-    macros: { protein: '30g', carbs: '40g', fat: '15g', fiber: '' },
-    micros: ['Iron', 'Potassium', 'Vitamin C'],
-    ingredients: []
-  };
+  // Prefer the dish scheduled for this exact day; otherwise cycle through the
+  // days that actually exist for this plan.
+  const exactMatch = planFoods.find(f => Number(f.day) === Number(day));
+  const cycleMatch = exactMatch || planFoods[(day - 1) % planFoods.length];
+  return formatFoodItem(cycleMatch, planId);
 }
 
 export function SubscriptionPlan() {
@@ -163,7 +128,8 @@ export function SubscriptionPlan() {
     };
   }, []);
 
-  const adminPlan = plansList.find(p => p.id === planId || (p as any).planId === planId) || plansList[0];
+  // A URL for an unknown plan must not silently become the first plan.
+  const adminPlan = plansList.find(p => p.id === planId || (p as any).planId === planId);
   const fallbackId = adminPlan?.id || (adminPlan as any)?.planId || planId || 'balance';
 
   const plan = {
@@ -447,12 +413,33 @@ export function PlanMenu() {
   const [loading, setLoading] = useState(true);
   const [activeDurationId, setActiveDurationId] = useState<string>(routeDurationId || '7-day');
 
-  const plan = adminPlans.find(p => p.id === planId || (p as any).planId === planId) || adminPlans[0] || {
-    id: planId || 'healthy-food',
-    title: 'Balanced Healthy Meals',
-    description: 'Custom nutrition plan'
+  // Never fall back to the first plan: a URL for an unknown goal must not show
+  // another goal's menu. The route id is used until the backend plans load.
+  const matchedPlan = adminPlans.find(p => p.id === planId || (p as any).planId === planId);
+  const plan: AdminPlanConfig = matchedPlan || {
+    id: planId || '',
+    title: 'Meal Plan',
+    description: 'Custom nutrition plan',
+    pricePerWeek: 0,
+    calories: '',
+    benefits: [],
+    active: true
   };
-  const resolvedPlanId = plan.id || (plan as any).planId || 'healthy-food';
+  const resolvedPlanId = plan.id || (plan as any).planId || planId || '';
+
+  // A menu can be opened directly from a shared link, before the homepage has
+  // synced the plan list. Pull the plans so the heading and durations are right.
+  useEffect(() => {
+    fetchPlans().then(res => {
+      if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
+        const formatted = res.data.map((p: any) => ({
+          ...p,
+          id: p.id || p.planId || p._id
+        }));
+        saveAdminPlans(formatted);
+      }
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -509,14 +496,10 @@ export function PlanMenu() {
     ? Number(matchedDuration.days)
     : (!isNaN(rawParsed) && rawParsed > 0 && rawParsed <= 90 ? rawParsed : 7);
 
-  // Find all foods in database for this plan - NO DUMMY DATA
-  const planDbFoods = dbFoods.filter(f => {
-    const p = (f.planId || '').toLowerCase().trim();
-    const r = resolvedPlanId.toLowerCase().trim();
-    return p === r || p === 'all' || 
-      (r === 'healthy-food' && (p === 'balance' || p === 'healthy_food')) || 
-      (r === 'balance' && (p === 'healthy-food' || p === 'healthy_food'));
-  });
+  // Find all foods in database for this plan - NO DUMMY DATA. Each goal has
+  // its own dishes; another plan's items are never mixed in.
+  const resolvedPlanKey = resolvedPlanId.toLowerCase().trim();
+  const planDbFoods = dbFoods.filter(f => (f.planId || '').toLowerCase().trim() === resolvedPlanKey);
 
   // Filter only items actually added in the database for the selected meal type, sorted by day
   const displayedMeals = planDbFoods

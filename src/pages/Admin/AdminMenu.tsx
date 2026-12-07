@@ -288,7 +288,6 @@ export function AdminMenu() {
     try {
       const plansRes = await fetchPlans();
       if (plansRes?.success && Array.isArray(plansRes.data) && plansRes.data.length > 0) {
-        const localPlans = getAdminPlans();
         const formattedPlans: AdminPlanConfig[] = plansRes.data.map((p: any) => ({
           id: p.planId || p.id || p._id,
           title: p.title,
@@ -305,10 +304,10 @@ export function AdminMenu() {
           dailyCommission: p.dailyCommission !== undefined ? p.dailyCommission : 100
         }));
 
-        // Keep any local plans that aren't in backend yet
-        const backendIds = new Set(formattedPlans.map(p => p.id));
-        const extraLocal = localPlans.filter(p => !backendIds.has(p.id));
-        const finalPlans = [...formattedPlans, ...extraLocal].sort((a, b) => getPlanSortRank(a) - getPlanSortRank(b));
+        // The backend owns the plan list. Re-adding plans that only exist in
+        // this browser (e.g. a stale "healthy-food-2437") lets dishes be saved
+        // under an id no real plan owns, which hides them from every menu.
+        const finalPlans = [...formattedPlans].sort((a, b) => getPlanSortRank(a) - getPlanSortRank(b));
 
         setPlans(finalPlans);
         saveAdminPlans(finalPlans);
