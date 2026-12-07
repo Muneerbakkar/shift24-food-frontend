@@ -59,12 +59,12 @@ const planIconFor = (plan: AdminPlanConfig): LucideIcon => {
   return Sparkles;
 };
 
-const planHeaderBg = (title = '') => {
+const planAccentFor = (title = '') => {
   const key = title.toLowerCase();
-  if (key.includes('loss') || key.includes('shed') || key.includes('burn')) return 'bg-emerald-950';
-  if (key.includes('balance') || key.includes('maintain') || key.includes('scale')) return 'bg-emerald-600';
-  if (key.includes('gain') || key.includes('muscle') || key.includes('bulk')) return 'bg-emerald-800';
-  return 'bg-emerald-700';
+  if (key.includes('loss') || key.includes('shed') || key.includes('burn')) return 'bg-rose-50 text-rose-500';
+  if (key.includes('gain') || key.includes('muscle') || key.includes('bulk')) return 'bg-orange-50 text-orange-500';
+  if (key.includes('balance') || key.includes('maintain') || key.includes('scale')) return 'bg-emerald-50 text-emerald-600';
+  return 'bg-sky-50 text-sky-500';
 };
 
 function PosterPlanCard({
@@ -81,6 +81,7 @@ function PosterPlanCard({
   key?: any;
 }) {
   const Icon = planIconFor(plan);
+  const accent = planAccentFor(plan.title);
   const { nutrition, extras } = splitPlanBenefits(plan.benefits);
   const calorieNumber = String(plan.calories || '').replace(/\s*kcal.*$/i, '').trim();
   const subtitle = (plan.subtitle || plan.description || '').toString().trim();
@@ -91,85 +92,80 @@ function PosterPlanCard({
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: '-100px' }}
       transition={{ delay }}
-      className={`flex w-full flex-col rounded-3xl bg-white p-3 md:p-4 ring-1 transition-all ${
-        isFeatured
-          ? 'ring-2 ring-emerald-500 shadow-xl lg:-translate-y-1.5'
-          : 'ring-slate-200 shadow-sm hover:shadow-lg'
+      className={`flex w-full flex-col rounded-2xl border bg-white p-6 shadow-sm transition-shadow hover:shadow-md md:rounded-[32px] md:p-8 ${
+        isFeatured ? 'border-emerald-300 ring-2 ring-emerald-100' : 'border-slate-200'
       }`}
     >
-      <header className={`rounded-2xl px-5 py-4 text-white ${planHeaderBg(plan.title)}`}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="text-xl font-extrabold leading-tight md:text-2xl">{plan.title}</h3>
-            {subtitle && (
-              <p className="mt-1 line-clamp-2 text-xs font-medium text-white/80 md:text-sm">{subtitle}</p>
-            )}
-            {isFeatured && (
-              <span className="mt-2 inline-flex items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
-                {(plan as any).badge || 'Most Popular'}
-              </span>
-            )}
-          </div>
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 ring-1 ring-white/20 md:h-10 md:w-10">
-            <Icon className="h-5 w-5 md:h-6 md:w-6" />
+      <div className="flex items-start justify-between gap-3">
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl md:h-12 md:w-12 md:rounded-2xl ${accent}`}>
+          <Icon className="h-5 w-5 md:h-6 md:w-6" />
+        </span>
+        {isFeatured && (
+          <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white">
+            {(plan as any).badge || 'Most Popular'}
           </span>
-        </div>
-      </header>
+        )}
+      </div>
 
-      <div className="flex flex-1 flex-col px-1 pt-3">
-        {calorieNumber && (
-          <div className="flex items-center gap-3 rounded-2xl bg-emerald-100/70 px-4 py-3">
-            <Flame className="h-7 w-7 shrink-0 text-emerald-700" strokeWidth={2.5} />
-            <div className="leading-none">
-              <div className="text-2xl font-black text-emerald-950 md:text-[26px]">
-                {calorieNumber} <span className="text-sm font-bold">kcal</span>
-              </div>
-              <div className="mt-1 text-[11px] font-semibold text-emerald-800/80">Average per day</div>
+      <h3 className="mt-4 text-xl font-bold text-slate-900 md:text-2xl">{plan.title}</h3>
+      {subtitle && <p className="mt-1 line-clamp-2 text-sm text-slate-500">{subtitle}</p>}
+
+      {calorieNumber && (
+        <div className="mt-5 flex items-center gap-3 rounded-xl bg-emerald-50 px-4 py-3 ring-1 ring-emerald-100">
+          <Flame className="h-6 w-6 shrink-0 text-emerald-600" strokeWidth={2.5} />
+          <div className="leading-none">
+            <div className="text-xl font-extrabold text-slate-900 md:text-2xl">
+              {calorieNumber} <span className="text-xs font-semibold text-slate-500">kcal</span>
             </div>
+            <div className="mt-1 text-[11px] font-medium text-slate-500">Average per day</div>
           </div>
-        )}
-
-        {(nutrition.length > 0 || extras.length > 0) && (
-          <div className="mt-3 rounded-2xl bg-emerald-50/80 px-4 py-1 ring-1 ring-emerald-100">
-            {nutrition.map((row) => {
-              const RowIcon = row.icon;
-              return (
-                <div
-                  key={row.label}
-                  className="flex items-center justify-between gap-3 border-b border-emerald-100/80 py-2 last:border-b-0"
-                >
-                  <span className="flex items-center gap-2.5 text-sm font-semibold text-slate-800">
-                    <RowIcon className="h-4 w-4 shrink-0 text-emerald-700" strokeWidth={2.2} />
-                    {row.label}
-                  </span>
-                  <span className="text-sm font-bold tabular-nums text-slate-900">{row.value}</span>
-                </div>
-              );
-            })}
-            {extras.map((extra, index) => (
-              <div
-                key={`${extra}-${index}`}
-                className="flex items-start gap-2.5 border-b border-emerald-100/80 py-2 text-sm font-medium text-slate-700 last:border-b-0"
-              >
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                <span>{extra}</span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="mt-auto pt-4">
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl font-black text-slate-900 md:text-3xl">₹{plan.pricePerWeek}</span>
-            <span className="text-sm font-semibold text-slate-400">/week</span>
-          </div>
-          <button
-            onClick={onSelect}
-            className="mt-3 w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-700 md:text-base"
-          >
-            Choose {plan.title}
-          </button>
         </div>
+      )}
+
+      {(nutrition.length > 0 || extras.length > 0) && (
+        <div className="mt-4">
+          {nutrition.map((row) => {
+            const RowIcon = row.icon;
+            return (
+              <div
+                key={row.label}
+                className="flex items-center justify-between gap-3 border-b border-slate-100 py-2.5 last:border-b-0"
+              >
+                <span className="flex items-center gap-2.5 text-sm font-medium text-slate-600">
+                  <RowIcon className="h-4 w-4 shrink-0 text-emerald-600" strokeWidth={2.2} />
+                  {row.label}
+                </span>
+                <span className="text-sm font-bold tabular-nums text-slate-900">{row.value}</span>
+              </div>
+            );
+          })}
+          {extras.map((extra, index) => (
+            <div
+              key={`${extra}-${index}`}
+              className="flex items-start gap-2.5 border-b border-slate-100 py-2.5 text-sm font-medium text-slate-600 last:border-b-0"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+              <span>{extra}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-auto pt-5">
+        <div className="flex items-baseline gap-1.5">
+          <span className="text-2xl font-extrabold text-slate-900 md:text-3xl">₹{plan.pricePerWeek}</span>
+          <span className="text-sm font-medium text-slate-400">/week</span>
+        </div>
+        <button
+          onClick={onSelect}
+          className={`mt-3 w-full rounded-xl py-3 text-sm font-bold transition-colors md:text-base ${
+            isFeatured
+              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+              : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+          }`}
+        >
+          Choose {plan.title}
+        </button>
       </div>
     </motion.article>
   );
