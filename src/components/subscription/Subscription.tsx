@@ -45,6 +45,20 @@ function formatFoodItem(item: any, planId: string) {
     cals: item.calories || '450 kcal',
     desc: item.description || `${item.name} prepared fresh according to your ${planId} targets.`,
     image: item.image || '',
+    optionLabel: String(item.optionLabel || '').trim(),
+    variants: Array.isArray(item.variants)
+      ? item.variants
+          .map((v: any) => ({
+            label: String(v?.label || '').trim(),
+            calories: String(v?.calories || '').trim(),
+            protein: String(v?.protein || '').trim(),
+            carbs: String(v?.carbs || '').trim(),
+            fat: String(v?.fat || '').trim(),
+            fiber: String(v?.fiber || '').trim(),
+            description: String(v?.description || '').trim()
+          }))
+          .filter((v: any) => v.label && v.calories)
+      : [],
     benefits: item.benefits && item.benefits.length > 0 ? item.benefits : ['Freshly prepared', 'Balanced nutrition', 'High quality ingredients'],
     macros: {
       protein: item.protein || '25g',
@@ -69,27 +83,38 @@ function formatFoodItem(item: any, planId: string) {
   };
 }
 
+// The dish catalog is one shared menu: every plan (Weight Loss, Weight Gain,
+// Balance) serves the same dishes. Older data could contain more than one row
+// for a day/slot (one per plan), so keep a single deterministic dish per day.
+export function getSharedMenuFoods(foods: any[], mealType: 'breakfast' | 'lunch' | 'dinner') {
+  const normalizedMealType = (mealType || '').trim().toLowerCase();
+  const seenDays = new Set<number>();
+
+  return [...foods]
+    .filter(f => (f.mealType || '').trim().toLowerCase() === normalizedMealType)
+    .sort((a, b) => {
+      const dayDiff = Number(a.day) - Number(b.day);
+      if (dayDiff !== 0) return dayDiff;
+      return String(a.planId || '').localeCompare(String(b.planId || ''));
+    })
+    .filter(f => {
+      const day = Number(f.day);
+      if (seenDays.has(day)) return false;
+      seenDays.add(day);
+      return true;
+    });
+}
+
 export function getFoodForPlanAndDay(planId: string, day: number, mealType: 'breakfast' | 'lunch' | 'dinner', customFoods?: any[]) {
   const foods = customFoods && customFoods.length > 0 ? customFoods : getAdminFoods();
-  const normalizedPlanId = (planId || '').trim().toLowerCase();
-  const normalizedMealType = (mealType || '').trim().toLowerCase();
+  const mealFoods = getSharedMenuFoods(foods, mealType);
 
-  if (!normalizedPlanId) return null;
-
-  // Only dishes explicitly assigned to this plan are valid. Falling back to
-  // another plan (or to the whole catalog) made every goal show the same menu.
-  const planFoods = foods.filter(f => {
-    const fPlan = (f.planId || (f as any).id || '').trim().toLowerCase();
-    const fMeal = (f.mealType || '').trim().toLowerCase();
-    return fPlan === normalizedPlanId && fMeal === normalizedMealType;
-  }).sort((a, b) => Number(a.day) - Number(b.day));
-
-  if (planFoods.length === 0) return null;
+  if (mealFoods.length === 0) return null;
 
   // Prefer the dish scheduled for this exact day; otherwise cycle through the
-  // days that actually exist for this plan.
-  const exactMatch = planFoods.find(f => Number(f.day) === Number(day));
-  const cycleMatch = exactMatch || planFoods[(day - 1) % planFoods.length];
+  // shared menu days so longer plans keep showing real dishes.
+  const exactMatch = mealFoods.find(f => Number(f.day) === Number(day));
+  const cycleMatch = exactMatch || mealFoods[(day - 1) % mealFoods.length];
   return formatFoodItem(cycleMatch, planId);
 }
 
@@ -496,15 +521,9 @@ export function PlanMenu() {
     ? Number(matchedDuration.days)
     : (!isNaN(rawParsed) && rawParsed > 0 && rawParsed <= 90 ? rawParsed : 7);
 
-  // Find all foods in database for this plan - NO DUMMY DATA. Each goal has
-  // its own dishes; another plan's items are never mixed in.
-  const resolvedPlanKey = resolvedPlanId.toLowerCase().trim();
-  const planDbFoods = dbFoods.filter(f => (f.planId || '').toLowerCase().trim() === resolvedPlanKey);
-
-  // Filter only items actually added in the database for the selected meal type, sorted by day
-  const displayedMeals = planDbFoods
-    .filter(f => (f.mealType || '').toLowerCase().trim() === selectedMealType)
-    .sort((a, b) => Number(a.day) - Number(b.day))
+  // One shared menu for every goal - NO DUMMY DATA. The database holds a single
+  // dish catalog, so Weight Loss, Weight Gain and Balance all show these dishes.
+  const displayedMeals = getSharedMenuFoods(dbFoods, selectedMealType)
     .map(item => formatFoodItem(item, resolvedPlanId));
 
   const durationOptions = (plan as any).durationOptions || DEFAULT_DURATION_OPTIONS;
@@ -617,6 +636,20 @@ export function PlanMenu() {
                   <div className="p-6 md:p-8 flex flex-col flex-grow">
                     <h3 className="text-xl font-bold text-slate-900 mb-2 group-hover:text-emerald-600 transition-colors line-clamp-1">{meal.name}</h3>
                     <p className="text-slate-500 text-sm mb-4 flex-grow line-clamp-2 leading-relaxed">{meal.desc}</p>
+
+                    {/* Protein / Meal Options */}
+                    {meal.variants.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                        {[meal.optionLabel || 'Default', ...meal.variants.map((v: any) => v.label)].map((label: string) => (
+                          <span
+                            key={label}
+                            className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-md"
+                          >
+                            {label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     
                     {/* Macros Pills */}
                     <div className="flex flex-wrap items-center gap-2 mb-4 pt-2 border-t border-slate-100 text-xs font-semibold text-slate-600">
@@ -679,6 +712,7 @@ export function MealDetails() {
     return [];
   });
   const [version, setVersion] = useState(0);
+  const [selectedOption, setSelectedOption] = useState<string>('default');
 
   useEffect(() => {
     const handleUpdate = () => setVersion(v => v + 1);
@@ -710,9 +744,31 @@ export function MealDetails() {
     return getFoodForPlanAndDay(resolvedPlanId, dayNum, mealTypeStr, dbFoods);
   }, [resolvedPlanId, dayNum, mealTypeStr, version, dbFoods]);
 
+  const optionLabels = useMemo(() => {
+    if (!meal) return [];
+    return [meal.optionLabel || 'Default', ...meal.variants.map((v: any) => v.label)];
+  }, [meal]);
+
+  const activeNutrition = useMemo(() => {
+    if (!meal) return null;
+    if (selectedOption !== 'default') {
+      const variant = meal.variants.find((v: any) => v.label === selectedOption);
+      if (variant) return variant;
+    }
+    return {
+      calories: meal.cals,
+      protein: meal.macros.protein,
+      carbs: meal.macros.carbs,
+      fat: meal.macros.fat,
+      fiber: meal.macros.fiber,
+      description: ''
+    };
+  }, [meal, selectedOption]);
+
   // reset image index when navigating between meals or changing days/slots
   useEffect(() => {
     setActiveImageIndex(0);
+    setSelectedOption('default');
     setZoomProps({ scale: 1, x: 50, y: 50 });
     zoomStateRef.current = { scale: 1, x: 50, y: 50 };
   }, [resolvedPlanId, dayNum, mealTypeStr]);
@@ -913,14 +969,40 @@ export function MealDetails() {
               <h1 className="text-3xl md:text-5xl font-extrabold text-slate-900 mb-6 leading-tight">
                 {meal.name}
               </h1>
+
+              {optionLabels.length > 1 && (
+                <div className="mb-8">
+                  <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Choose your option</h4>
+                  <div className="flex flex-wrap gap-2">
+                    {optionLabels.map((label: string, index: number) => {
+                      const value = index === 0 ? 'default' : label;
+                      const isSelected = selectedOption === value;
+                      return (
+                        <button
+                          key={`${label}-${index}`}
+                          type="button"
+                          onClick={() => setSelectedOption(value)}
+                          className={`px-4 py-2 rounded-full text-sm font-bold border transition-all ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               
               <div className="flex items-center gap-4 mb-8">
-                <span className="text-3xl md:text-4xl font-black text-emerald-500">{meal.cals}</span>
+                <span className="text-3xl md:text-4xl font-black text-emerald-500">{activeNutrition?.calories || meal.cals}</span>
                 <span className="text-slate-400 font-medium bg-slate-100 px-3 py-1 rounded-full text-sm">Per Serving</span>
               </div>
               
               <p className="text-lg text-slate-600 mb-10 leading-relaxed">
-                {meal.desc} Expertly crafted by our nutritionists, this meal ensures you get the perfect balance of flavor and fuel. Every ingredient is carefully sourced to provide maximum nutritional value, support your metabolism, and keep you satisfied throughout the day.
+                {activeNutrition?.description || meal.desc} Expertly crafted by our nutritionists, this meal ensures you get the perfect balance of flavor and fuel. Every ingredient is carefully sourced to provide maximum nutritional value, support your metabolism, and keep you satisfied throughout the day.
               </p>
 
               <div className="mb-10">
@@ -969,7 +1051,7 @@ export function MealDetails() {
                   <div>
                     <div className="flex justify-between text-lg mb-3">
                       <span className="font-semibold text-slate-600">Protein</span>
-                      <span className="font-black text-slate-900">{meal.macros.protein}</span>
+                      <span className="font-black text-slate-900">{activeNutrition?.protein || '—'}</span>
                     </div>
                     <div className="w-full bg-slate-200 rounded-full h-3">
                       <div className="bg-blue-500 h-3 rounded-full shadow-sm" style={{ width: '45%' }}></div>
@@ -978,7 +1060,7 @@ export function MealDetails() {
                   <div>
                     <div className="flex justify-between text-lg mb-3">
                       <span className="font-semibold text-slate-600">Carbs</span>
-                      <span className="font-black text-slate-900">{meal.macros.carbs}</span>
+                      <span className="font-black text-slate-900">{activeNutrition?.carbs || '—'}</span>
                     </div>
                     <div className="w-full bg-slate-200 rounded-full h-3">
                       <div className="bg-amber-500 h-3 rounded-full shadow-sm" style={{ width: '35%' }}></div>
@@ -987,7 +1069,7 @@ export function MealDetails() {
                   <div>
                     <div className="flex justify-between text-lg mb-3">
                       <span className="font-semibold text-slate-600">Fat</span>
-                      <span className="font-black text-slate-900">{meal.macros.fat}</span>
+                      <span className="font-black text-slate-900">{activeNutrition?.fat || '—'}</span>
                     </div>
                     <div className="w-full bg-slate-200 rounded-full h-3">
                       <div className="bg-red-500 h-3 rounded-full shadow-sm" style={{ width: '20%' }}></div>
@@ -996,10 +1078,10 @@ export function MealDetails() {
                   <div>
                     <div className="flex justify-between text-lg mb-3">
                       <span className="font-semibold text-slate-600">Fibre</span>
-                      <span className="font-black text-slate-900">{meal.macros.fiber || '—'}</span>
+                      <span className="font-black text-slate-900">{activeNutrition?.fiber || '—'}</span>
                     </div>
                     <div className="w-full bg-slate-200 rounded-full h-3">
-                      <div className="bg-emerald-500 h-3 rounded-full shadow-sm" style={{ width: meal.macros.fiber ? '25%' : '0%' }}></div>
+                      <div className="bg-emerald-500 h-3 rounded-full shadow-sm" style={{ width: activeNutrition?.fiber ? '25%' : '0%' }}></div>
                     </div>
                   </div>
                 </div>

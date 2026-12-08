@@ -62,6 +62,20 @@ export interface IngredientItem {
   price: number;
 }
 
+export interface FoodVariant {
+  label: string;
+  calories: string;
+  protein: string;
+  carbs: string;
+  fat: string;
+  fiber: string;
+  description: string;
+}
+
+// The menu is global: every plan serves the same dishes. Keeping it under a
+// reserved id means deleting or renaming a plan never removes the menu.
+const SHARED_MENU_PLAN_ID = 'shared';
+
 export interface FoodItem {
   id?: string;
   _id?: string;
@@ -75,6 +89,8 @@ export interface FoodItem {
   carbs: string;
   fat: string;
   fiber?: string;
+  optionLabel?: string;
+  variants?: FoodVariant[];
   benefits?: string[];
   image?: string;
   images?: string[];
@@ -129,6 +145,8 @@ export function AdminMenu() {
     carbs: string;
     fat: string;
     fiber: string;
+    optionLabel: string;
+    variants: FoodVariant[];
     benefits: string;
     image: string;
     images: string[];
@@ -145,6 +163,8 @@ export function AdminMenu() {
     carbs: '40g',
     fat: '15g',
     fiber: '',
+    optionLabel: '',
+    variants: [],
     benefits: 'High Protein, Fresh Ingredients',
     image: '',
     images: [],
@@ -297,7 +317,8 @@ export function AdminMenu() {
       if (menuRes?.success && Array.isArray(menuRes.data)) {
         const items: FoodItem[] = menuRes.data.map((item: any) => ({
           id: item._id || item.id,
-          planId: (item.planId || 'balance').trim().toLowerCase(),
+          // One shared menu: every row belongs to the reserved shared catalog.
+          planId: SHARED_MENU_PLAN_ID,
           day: Number(item.day),
           mealType: item.mealType,
           name: item.name,
@@ -307,6 +328,18 @@ export function AdminMenu() {
           carbs: item.carbs || '40g',
           fat: item.fat || '15g',
           fiber: item.fiber || '',
+          optionLabel: item.optionLabel || '',
+          variants: Array.isArray(item.variants)
+            ? item.variants.map((v: any) => ({
+                label: v.label || '',
+                calories: v.calories || '',
+                protein: v.protein || '',
+                carbs: v.carbs || '',
+                fat: v.fat || '',
+                fiber: v.fiber || '',
+                description: v.description || ''
+              }))
+            : [],
           benefits: item.benefits || [],
           image: item.image || '',
           images: Array.isArray(item.images) ? item.images.filter(Boolean) : [],
@@ -350,14 +383,13 @@ export function AdminMenu() {
     setMenuItems(foods);
   };
 
-  // Sync available days based on loaded menu items or current selection
+  // Sync available days based on the shared menu or current selection.
   useEffect(() => {
-    const planItems = menuItems.filter(m => m.planId === selectedPlanId);
-    const daysInItems = planItems.map(m => m.day);
+    const daysInItems = menuItems.map(m => m.day);
     const maxDay = Math.max(7, ...daysInItems, selectedDay);
     const daysList = Array.from({ length: maxDay }, (_, i) => i + 1);
     setAvailableDays(daysList);
-  }, [selectedPlanId, menuItems, selectedDay]);
+  }, [menuItems, selectedDay]);
 
   // The selected plan id must always reference a plan that really exists, otherwise
   // dishes get written under an id no plan owns (e.g. a stale 'weight-loss' id).
@@ -378,13 +410,21 @@ export function AdminMenu() {
     active: false
   };
 
-  // Current day foods for active plan
-  const currentPlanDayFoods = menuItems.filter(
-    item => (item.planId || '').toLowerCase().trim() === selectedPlanId.toLowerCase().trim() && Number(item.day) === Number(selectedDay)
-  );
-  const breakfastFood = currentPlanDayFoods.find(f => (f.mealType || '').toLowerCase().trim() === 'breakfast');
-  const lunchFood = currentPlanDayFoods.find(f => (f.mealType || '').toLowerCase().trim() === 'lunch');
-  const dinnerFood = currentPlanDayFoods.find(f => (f.mealType || '').toLowerCase().trim() === 'dinner');
+  // The food catalog is one shared menu for every plan, stored under the
+  // reserved `shared` id. The plan tabs below only edit plan details/pricing.
+  const sharedMenuPlanId = SHARED_MENU_PLAN_ID;
+
+  // Current day foods come from the shared menu, not the selected plan tab.
+  const currentDayFoods = menuItems.filter(item => Number(item.day) === Number(selectedDay));
+  const findSharedFood = (mealType: FoodItem['mealType']) => {
+    const candidates = currentDayFoods.filter(
+      f => (f.mealType || '').toLowerCase().trim() === mealType
+    );
+    return candidates.find(f => f.planId === sharedMenuPlanId) || candidates[0];
+  };
+  const breakfastFood = findSharedFood('breakfast');
+  const lunchFood = findSharedFood('lunch');
+  const dinnerFood = findSharedFood('dinner');
 
   // Plan Management Handlers
   const handleOpenEditPlan = (plan: AdminPlanConfig) => {
@@ -491,16 +531,36 @@ export function AdminMenu() {
   };
 
   // Food Item Management Handlers
+  const addFoodVariant = () => {
+    setFoodForm(prev => ({
+      ...prev,
+      variants: [
+        ...prev.variants,
+        { label: '', calories: '', protein: '', carbs: '', fat: '', fiber: '', description: '' }
+      ]
+    }));
+  };
+
+  const updateFoodVariant = (index: number, patch: Partial<FoodVariant>) => {
+    setFoodForm(prev => ({
+      ...prev,
+      variants: prev.variants.map((variant, i) => (i === index ? { ...variant, ...patch } : variant))
+    }));
+  };
+
+  const removeFoodVariant = (index: number) => {
+    setFoodForm(prev => ({
+      ...prev,
+      variants: prev.variants.filter((_, i) => i !== index)
+    }));
+  };
+
   const handleOpenAddFoodModal = (mealType: 'breakfast' | 'lunch' | 'dinner') => {
-    if (!plans.some(p => p.id === selectedPlanId)) {
-      toast.error('Select a meal plan before adding food');
-      return;
-    }
     setFoodModalMode('create');
     setUploadedImageInfo('');
     refreshUploadConfig();
     setFoodForm({
-      planId: selectedPlanId,
+      planId: sharedMenuPlanId,
       day: selectedDay,
       mealType,
       name: '',
@@ -510,6 +570,8 @@ export function AdminMenu() {
       carbs: '40g',
       fat: '15g',
       fiber: '',
+      optionLabel: '',
+      variants: [],
       benefits: 'Clean Fuel, Freshly Prepared, Nutrient Rich',
       // No stock default: a new dish starts without a photo so only real uploads show on the site.
       image: '',
@@ -530,7 +592,7 @@ export function AdminMenu() {
     refreshUploadConfig();
     setFoodForm({
       id: food.id || food._id,
-      planId: food.planId,
+      planId: sharedMenuPlanId,
       day: food.day,
       mealType: food.mealType,
       name: food.name,
@@ -540,6 +602,18 @@ export function AdminMenu() {
       carbs: food.carbs || '40g',
       fat: food.fat || '15g',
       fiber: food.fiber || '',
+      optionLabel: food.optionLabel || '',
+      variants: Array.isArray(food.variants)
+        ? food.variants.map(v => ({
+            label: v.label || '',
+            calories: v.calories || '',
+            protein: v.protein || '',
+            carbs: v.carbs || '',
+            fat: v.fat || '',
+            fiber: v.fiber || '',
+            description: v.description || ''
+          }))
+        : [],
       benefits: (food.benefits || []).join(', '),
       image: food.image || '',
       images: Array.isArray(food.images) ? [...food.images] : [],
@@ -561,10 +635,13 @@ export function AdminMenu() {
       return;
     }
 
-    // A dish may only be stored under a plan id that really exists.
-    const targetPlan = plans.find(p => p.id === foodForm.planId);
-    if (!targetPlan) {
-      toast.error('Pick a valid meal plan before saving this dish');
+    const invalidVariant = foodForm.variants.find(v => {
+      const hasAny = [v.label, v.calories, v.protein, v.carbs, v.fat, v.fiber, v.description]
+        .some(value => value.trim());
+      return hasAny && (!v.label.trim() || !v.calories.trim());
+    });
+    if (invalidVariant) {
+      toast.error('Each protein option needs a name and calories');
       return;
     }
 
@@ -575,7 +652,7 @@ export function AdminMenu() {
 
     const payload: FoodItem = {
       id: foodForm.id,
-      planId: targetPlan.id,
+      planId: sharedMenuPlanId,
       day: Number(foodForm.day),
       mealType: foodForm.mealType,
       name: foodForm.name.trim(),
@@ -585,6 +662,18 @@ export function AdminMenu() {
       carbs: foodForm.carbs.trim(),
       fat: foodForm.fat.trim(),
       fiber: foodForm.fiber.trim(),
+      optionLabel: foodForm.optionLabel.trim(),
+      variants: foodForm.variants
+        .filter(v => v.label.trim() && v.calories.trim())
+        .map(v => ({
+          label: v.label.trim(),
+          calories: v.calories.trim(),
+          protein: v.protein.trim(),
+          carbs: v.carbs.trim(),
+          fat: v.fat.trim(),
+          fiber: v.fiber.trim(),
+          description: v.description.trim()
+        })),
       benefits: benefitsArray,
       image: foodForm.image.trim() || foodForm.images[0] || '',
       images: foodForm.images.filter(url => url && url !== (foodForm.image.trim() || foodForm.images[0])),
@@ -628,7 +717,7 @@ export function AdminMenu() {
     setMenuItems(updatedList);
     saveAdminFoods(updatedList);
     setIsFoodModalOpen(false);
-    toast.success(`${payload.name} saved to "${targetPlan.title}" — Day ${payload.day} (${payload.mealType})`);
+    toast.success(`${payload.name} saved to the shared menu — Day ${payload.day} (${payload.mealType})`);
   };
 
   const handleDeleteFood = (food: FoodItem) => {
@@ -641,7 +730,7 @@ export function AdminMenu() {
         try {
           await deleteBackendMenuItem({
             id: food.id || food._id,
-            planId: food.planId,
+            planId: sharedMenuPlanId,
             day: food.day,
             mealType: food.mealType
           });
@@ -688,7 +777,7 @@ export function AdminMenu() {
             <span>Meal Plans & Food Catalog</span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Configure different meal plans (Weight Loss, Balance, Weight Gain), and schedule dishes for each day.
+            Configure different meal plans (Weight Loss, Balance, Weight Gain), and manage the one shared dish menu every plan serves.
           </p>
         </div>
 
@@ -759,10 +848,10 @@ export function AdminMenu() {
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-emerald-600" />
-                Select Meal Plan
+                Select Plan Details
           </span>
           <span className="text-[11px] text-slate-400 font-semibold">
-            {plans.length} Active Plans Available
+            {plans.length} plan{plans.length === 1 ? '' : 's'} &bull; one shared food menu
           </span>
         </div>
 
@@ -854,16 +943,24 @@ export function AdminMenu() {
         )}
       </div>
 
+      {/* Shared menu notice */}
+      <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
+        <UtensilsCrossed className="w-4 h-4 mt-0.5 shrink-0 text-emerald-600" />
+        <p>
+          <strong>One menu for every plan.</strong> The dishes below are served on Weight Loss, Weight Gain and Balance alike. Editing a dish updates all plans at once.
+        </p>
+      </div>
+
       {/* 2. Days Selector Toolbar */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
               <Calendar className="w-4 h-4 text-emerald-600" />
-              <span>Schedule Foods By Day for "{activePlan.title}"</span>
+              <span>Shared Menu by Day</span>
             </h3>
             <p className="text-xs text-slate-500">
-              Pick a cycle day below to assign or customize Breakfast, Lunch, and Dinner dishes.
+              Pick a cycle day below to assign or customize Breakfast, Lunch, and Dinner dishes for every plan.
             </p>
           </div>
 
@@ -882,9 +979,11 @@ export function AdminMenu() {
           {availableDays.map(day => {
             const isSelected = selectedDay === day;
             const mealsForThisDay = menuItems.filter(
-              m => m.planId === selectedPlanId && m.day === day
+              m => Number(m.day) === day
             );
-            const count = mealsForThisDay.length;
+            const count = new Set(
+              mealsForThisDay.map(m => (m.mealType || '').toLowerCase().trim())
+            ).size;
 
             return (
               <button
@@ -913,7 +1012,7 @@ export function AdminMenu() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <span className="text-xs font-black uppercase tracking-wider text-slate-400">
-            Day {selectedDay} Menu &bull; {activePlan.title}
+            Day {selectedDay} Menu &bull; Shared by all plans
           </span>
           <span className="text-xs text-slate-500">
             Click any meal card to edit or add food
@@ -982,7 +1081,7 @@ export function AdminMenu() {
                   {foodModalMode === 'edit' ? 'Edit Food Item' : 'Add Food Item'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Configure dish for {plans.find(p => p.id === foodForm.planId)?.title || foodForm.planId} on Day {foodForm.day} ({foodForm.mealType})
+                  Shared menu dish for Day {foodForm.day} ({foodForm.mealType}) — shown on every plan
                 </p>
               </div>
             </div>
@@ -991,21 +1090,12 @@ export function AdminMenu() {
               {/* Plan & Day Selectors */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Target Plan</label>
-                  <select
-                    value={foodForm.planId}
-                    onChange={(e) => setFoodForm({ ...foodForm, planId: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    {foodForm.planId && !plans.some(p => p.id === foodForm.planId) && (
-                      <option value={foodForm.planId}>Unknown plan ({foodForm.planId})</option>
-                    )}
-                    {plans.map(p => (
-                      <option key={p.id} value={p.id}>{p.title}</option>
-                    ))}
-                  </select>
+                  <label className="block font-bold text-slate-700 mb-1">Menu Scope</label>
+                  <div className="w-full px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl font-bold text-emerald-800">
+                    All plans
+                  </div>
                   <p className="text-[10px] text-slate-400 mt-1 font-mono">
-                    planId: {foodForm.planId || '—'}
+                    stored once for the shared menu
                   </p>
                 </div>
 
@@ -1107,6 +1197,114 @@ export function AdminMenu() {
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Protein / Meal Options */}
+              <div className="p-3.5 bg-emerald-50/60 rounded-2xl border border-emerald-100">
+                <div className="flex items-start justify-between gap-3 mb-3">
+                  <div>
+                    <label className="block font-bold text-slate-700">Protein / Meal Options (optional)</label>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      For dishes available with Chicken or Paneer. The nutrition above is the default option.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addFoodVariant}
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Option
+                  </button>
+                </div>
+
+                <div className="mb-3">
+                  <label className="text-[10px] font-bold text-slate-500 block mb-1">Default option name</label>
+                  <input
+                    type="text"
+                    value={foodForm.optionLabel}
+                    onChange={(e) => setFoodForm({ ...foodForm, optionLabel: e.target.value })}
+                    placeholder="e.g. Chicken"
+                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800"
+                  />
+                </div>
+
+                {foodForm.variants.length === 0 ? (
+                  <p className="text-[11px] text-slate-400">
+                    No alternate options yet. Add one for Paneer, fish, or another protein.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {foodForm.variants.map((variant, index) => (
+                      <div key={index} className="bg-white rounded-xl border border-emerald-100 p-3">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700">
+                            Option {index + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeFoodVariant(index)}
+                            className="p-1 rounded-md text-rose-600 hover:bg-rose-50 transition-colors"
+                            title="Remove option"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <span className="text-[10px] text-slate-500 font-bold block mb-0.5">Option name *</span>
+                            <input
+                              type="text"
+                              value={variant.label}
+                              onChange={(e) => updateFoodVariant(index, { label: e.target.value })}
+                              placeholder="e.g. Paneer"
+                              className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-800"
+                            />
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-500 font-bold block mb-0.5">Calories *</span>
+                            <input
+                              type="text"
+                              value={variant.calories}
+                              onChange={(e) => updateFoodVariant(index, { calories: e.target.value })}
+                              placeholder="e.g. 468 kcal"
+                              className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-800"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2">
+                          {(['protein', 'carbs', 'fat', 'fiber'] as const).map(key => (
+                            <div key={key}>
+                              <span className="text-[10px] text-slate-500 font-bold block mb-0.5">
+                                {key === 'fiber' ? 'Fibre' : key.charAt(0).toUpperCase() + key.slice(1)}
+                              </span>
+                              <input
+                                type="text"
+                                value={variant[key]}
+                                onChange={(e) => updateFoodVariant(index, { [key]: e.target.value } as Partial<FoodVariant>)}
+                                placeholder="e.g. 28g"
+                                className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-800"
+                              />
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="mt-2">
+                          <span className="text-[10px] text-slate-500 font-bold block mb-0.5">Option note (optional)</span>
+                          <input
+                            type="text"
+                            value={variant.description}
+                            onChange={(e) => updateFoodVariant(index, { description: e.target.value })}
+                            placeholder="e.g. Golden pan-seared paneer cubes"
+                            className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-800"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Micronutrients (Vitamins & Minerals) */}
@@ -1826,6 +2024,15 @@ function MealSlotCard({
                 <span className="font-extrabold text-slate-800">{food.fiber || '—'}</span>
               </div>
             </div>
+
+            {/* Protein / Meal Options */}
+            {food.variants && food.variants.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+                <span className="font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-2xs">
+                  Options: {[food.optionLabel || 'Default', ...food.variants.map(v => v.label)].join(' / ')}
+                </span>
+              </div>
+            )}
 
             {/* Ingredients & Micronutrients Badges */}
             {((food.ingredients && food.ingredients.length > 0) || (food.microNutrients && food.microNutrients.length > 0)) && (

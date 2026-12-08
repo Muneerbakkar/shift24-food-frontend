@@ -1291,6 +1291,16 @@ export interface IngredientItem {
   price: number;
 }
 
+export interface FoodVariant {
+  label: string;
+  calories: string;
+  protein: string;
+  carbs: string;
+  fat: string;
+  fiber?: string;
+  description?: string;
+}
+
 export interface FoodItem {
   id?: string;
   _id?: string;
@@ -1304,6 +1314,8 @@ export interface FoodItem {
   carbs: string;
   fat: string;
   fiber?: string;
+  optionLabel?: string;
+  variants?: FoodVariant[];
   benefits?: string[];
   image?: string;
   images?: string[];
