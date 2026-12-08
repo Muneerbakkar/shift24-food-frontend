@@ -526,6 +526,35 @@ export function PlanMenu() {
   const displayedMeals = getSharedMenuFoods(dbFoods, selectedMealType)
     .map(item => formatFoodItem(item, resolvedPlanId));
 
+  // Per-card protein option selection, keyed by day so each dish can show the
+  // calories and macros for its Chicken or Paneer version independently.
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
+
+  const getSelectedOption = (meal: any) => selectedOptions[String(meal.day)] || 'default';
+
+  const getActiveNutrition = (meal: any) => {
+    const selected = getSelectedOption(meal);
+    if (selected !== 'default') {
+      const variant = meal.variants.find((v: any) => v.label === selected);
+      if (variant) {
+        return {
+          calories: variant.calories || meal.cals,
+          protein: variant.protein || '',
+          carbs: variant.carbs || '',
+          fat: variant.fat || '',
+          fiber: variant.fiber || ''
+        };
+      }
+    }
+    return {
+      calories: meal.cals,
+      protein: meal.macros.protein,
+      carbs: meal.macros.carbs,
+      fat: meal.macros.fat,
+      fiber: meal.macros.fiber
+    };
+  };
+
   const durationOptions = (plan as any).durationOptions || DEFAULT_DURATION_OPTIONS;
 
   return (
@@ -607,6 +636,9 @@ export function PlanMenu() {
             {displayedMeals.map((meal, idx) => {
               const icon = selectedMealType === 'breakfast' ? <Coffee className="w-5 h-5" /> : selectedMealType === 'lunch' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />;
               const color = selectedMealType === 'breakfast' ? 'text-amber-500' : selectedMealType === 'lunch' ? 'text-orange-500' : 'text-indigo-500';
+              const activeNutrition = getActiveNutrition(meal);
+              const selectedOption = getSelectedOption(meal);
+              const optionLabels = [meal.optionLabel || 'Default', ...meal.variants.map((v: any) => v.label)];
 
               return (
                 <div 
@@ -637,32 +669,52 @@ export function PlanMenu() {
                     <h3 className="text-xl font-bold text-slate-900 mb-2 group-hover:text-emerald-600 transition-colors line-clamp-1">{meal.name}</h3>
                     <p className="text-slate-500 text-sm mb-4 flex-grow line-clamp-2 leading-relaxed">{meal.desc}</p>
 
-                    {/* Protein / Meal Options */}
+                    {/* Protein / Meal Options — tap one to see its nutrition */}
                     {meal.variants.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 mb-3">
-                        {[meal.optionLabel || 'Default', ...meal.variants.map((v: any) => v.label)].map((label: string) => (
-                          <span
-                            key={label}
-                            className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-md"
-                          >
-                            {label}
-                          </span>
-                        ))}
+                        {optionLabels.map((label: string, optionIndex: number) => {
+                          const value = optionIndex === 0 ? 'default' : label;
+                          const isSelected = selectedOption === value;
+                          return (
+                            <button
+                              key={`${label}-${optionIndex}`}
+                              type="button"
+                              title={`Show ${label} nutrition`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedOptions(prev => ({ ...prev, [String(meal.day)]: value }));
+                              }}
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                     
                     {/* Macros Pills */}
                     <div className="flex flex-wrap items-center gap-2 mb-4 pt-2 border-t border-slate-100 text-xs font-semibold text-slate-600">
-                      <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md font-bold">{meal.macros.protein} Prot</span>
-                      <span className="bg-slate-100 px-2 py-0.5 rounded-md">{meal.macros.carbs} Carbs</span>
-                      <span className="bg-slate-100 px-2 py-0.5 rounded-md">{meal.macros.fat} Fat</span>
-                      {meal.macros.fiber && (
-                        <span className="bg-slate-100 px-2 py-0.5 rounded-md">{meal.macros.fiber} Fibre</span>
+                      {activeNutrition.protein && (
+                        <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md font-bold">{activeNutrition.protein} Prot</span>
+                      )}
+                      {activeNutrition.carbs && (
+                        <span className="bg-slate-100 px-2 py-0.5 rounded-md">{activeNutrition.carbs} Carbs</span>
+                      )}
+                      {activeNutrition.fat && (
+                        <span className="bg-slate-100 px-2 py-0.5 rounded-md">{activeNutrition.fat} Fat</span>
+                      )}
+                      {activeNutrition.fiber && (
+                        <span className="bg-slate-100 px-2 py-0.5 rounded-md">{activeNutrition.fiber} Fibre</span>
                       )}
                     </div>
 
                     <div className="font-bold text-emerald-600 mt-auto flex items-center justify-between">
-                      <span>{meal.cals}</span>
+                      <span>{activeNutrition.calories || meal.cals}</span>
                       <span className="text-xs font-bold text-slate-400 group-hover:text-emerald-600 transition-colors">View Recipe &rarr;</span>
                     </div>
                   </div>
