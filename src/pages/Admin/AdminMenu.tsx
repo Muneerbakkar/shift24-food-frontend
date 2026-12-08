@@ -72,10 +72,6 @@ export interface FoodVariant {
   description: string;
 }
 
-// The menu is global: every plan serves the same dishes. Keeping it under a
-// reserved id means deleting or renaming a plan never removes the menu.
-const SHARED_MENU_PLAN_ID = 'shared';
-
 export interface FoodItem {
   id?: string;
   _id?: string;
@@ -317,8 +313,7 @@ export function AdminMenu() {
       if (menuRes?.success && Array.isArray(menuRes.data)) {
         const items: FoodItem[] = menuRes.data.map((item: any) => ({
           id: item._id || item.id,
-          // One shared menu: every row belongs to the reserved shared catalog.
-          planId: SHARED_MENU_PLAN_ID,
+          planId: (item.planId || '').trim().toLowerCase(),
           day: Number(item.day),
           mealType: item.mealType,
           name: item.name,
@@ -383,13 +378,16 @@ export function AdminMenu() {
     setMenuItems(foods);
   };
 
-  // Sync available days based on the shared menu or current selection.
+  // Sync available days based on the selected plan's menu or current selection.
   useEffect(() => {
-    const daysInItems = menuItems.map(m => m.day);
+    const planItems = menuItems.filter(
+      m => (m.planId || '').toLowerCase().trim() === selectedPlanId.toLowerCase().trim()
+    );
+    const daysInItems = planItems.map(m => m.day);
     const maxDay = Math.max(7, ...daysInItems, selectedDay);
     const daysList = Array.from({ length: maxDay }, (_, i) => i + 1);
     setAvailableDays(daysList);
-  }, [menuItems, selectedDay]);
+  }, [selectedPlanId, menuItems, selectedDay]);
 
   // The selected plan id must always reference a plan that really exists, otherwise
   // dishes get written under an id no plan owns (e.g. a stale 'weight-loss' id).
@@ -410,21 +408,14 @@ export function AdminMenu() {
     active: false
   };
 
-  // The food catalog is one shared menu for every plan, stored under the
-  // reserved `shared` id. The plan tabs below only edit plan details/pricing.
-  const sharedMenuPlanId = SHARED_MENU_PLAN_ID;
-
-  // Current day foods come from the shared menu, not the selected plan tab.
-  const currentDayFoods = menuItems.filter(item => Number(item.day) === Number(selectedDay));
-  const findSharedFood = (mealType: FoodItem['mealType']) => {
-    const candidates = currentDayFoods.filter(
-      f => (f.mealType || '').toLowerCase().trim() === mealType
-    );
-    return candidates.find(f => f.planId === sharedMenuPlanId) || candidates[0];
-  };
-  const breakfastFood = findSharedFood('breakfast');
-  const lunchFood = findSharedFood('lunch');
-  const dinnerFood = findSharedFood('dinner');
+  // Current day foods for the selected plan.
+  const currentPlanDayFoods = menuItems.filter(
+    item => (item.planId || '').toLowerCase().trim() === selectedPlanId.toLowerCase().trim()
+      && Number(item.day) === Number(selectedDay)
+  );
+  const breakfastFood = currentPlanDayFoods.find(f => (f.mealType || '').toLowerCase().trim() === 'breakfast');
+  const lunchFood = currentPlanDayFoods.find(f => (f.mealType || '').toLowerCase().trim() === 'lunch');
+  const dinnerFood = currentPlanDayFoods.find(f => (f.mealType || '').toLowerCase().trim() === 'dinner');
 
   // Plan Management Handlers
   const handleOpenEditPlan = (plan: AdminPlanConfig) => {
@@ -556,11 +547,15 @@ export function AdminMenu() {
   };
 
   const handleOpenAddFoodModal = (mealType: 'breakfast' | 'lunch' | 'dinner') => {
+    if (!plans.some(p => p.id === selectedPlanId)) {
+      toast.error('Select a meal plan before adding food');
+      return;
+    }
     setFoodModalMode('create');
     setUploadedImageInfo('');
     refreshUploadConfig();
     setFoodForm({
-      planId: sharedMenuPlanId,
+      planId: selectedPlanId,
       day: selectedDay,
       mealType,
       name: '',
@@ -592,7 +587,7 @@ export function AdminMenu() {
     refreshUploadConfig();
     setFoodForm({
       id: food.id || food._id,
-      planId: sharedMenuPlanId,
+      planId: food.planId,
       day: food.day,
       mealType: food.mealType,
       name: food.name,
@@ -645,6 +640,13 @@ export function AdminMenu() {
       return;
     }
 
+    // A dish may only be stored under a plan id that really exists.
+    const targetPlan = plans.find(p => p.id === foodForm.planId);
+    if (!targetPlan) {
+      toast.error('Pick a valid meal plan before saving this dish');
+      return;
+    }
+
     const benefitsArray = foodForm.benefits
       .split(',')
       .map(b => b.trim())
@@ -652,7 +654,7 @@ export function AdminMenu() {
 
     const payload: FoodItem = {
       id: foodForm.id,
-      planId: sharedMenuPlanId,
+      planId: targetPlan.id,
       day: Number(foodForm.day),
       mealType: foodForm.mealType,
       name: foodForm.name.trim(),
@@ -717,7 +719,7 @@ export function AdminMenu() {
     setMenuItems(updatedList);
     saveAdminFoods(updatedList);
     setIsFoodModalOpen(false);
-    toast.success(`${payload.name} saved to the shared menu — Day ${payload.day} (${payload.mealType})`);
+    toast.success(`${payload.name} saved to "${targetPlan.title}" — Day ${payload.day} (${payload.mealType})`);
   };
 
   const handleDeleteFood = (food: FoodItem) => {
@@ -730,7 +732,7 @@ export function AdminMenu() {
         try {
           await deleteBackendMenuItem({
             id: food.id || food._id,
-            planId: sharedMenuPlanId,
+            planId: food.planId,
             day: food.day,
             mealType: food.mealType
           });
@@ -777,7 +779,7 @@ export function AdminMenu() {
             <span>Meal Plans & Food Catalog</span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Configure different meal plans (Weight Loss, Balance, Weight Gain), and manage the one shared dish menu every plan serves.
+            Configure different meal plans (Weight Loss, Balance, Weight Gain), and schedule dishes for each day.
           </p>
         </div>
 
@@ -848,10 +850,10 @@ export function AdminMenu() {
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-emerald-600" />
-                Select Plan Details
+                Select Meal Plan
           </span>
           <span className="text-[11px] text-slate-400 font-semibold">
-            {plans.length} plan{plans.length === 1 ? '' : 's'} &bull; one shared food menu
+            {plans.length} Active Plans Available
           </span>
         </div>
 
@@ -943,24 +945,16 @@ export function AdminMenu() {
         )}
       </div>
 
-      {/* Shared menu notice */}
-      <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
-        <UtensilsCrossed className="w-4 h-4 mt-0.5 shrink-0 text-emerald-600" />
-        <p>
-          <strong>One menu for every plan.</strong> The dishes below are served on Weight Loss, Weight Gain and Balance alike. Editing a dish updates all plans at once.
-        </p>
-      </div>
-
       {/* 2. Days Selector Toolbar */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
               <Calendar className="w-4 h-4 text-emerald-600" />
-              <span>Shared Menu by Day</span>
+              <span>Schedule Foods By Day for "{activePlan.title}"</span>
             </h3>
             <p className="text-xs text-slate-500">
-              Pick a cycle day below to assign or customize Breakfast, Lunch, and Dinner dishes for every plan.
+              Pick a cycle day below to assign or customize Breakfast, Lunch, and Dinner dishes.
             </p>
           </div>
 
@@ -979,11 +973,10 @@ export function AdminMenu() {
           {availableDays.map(day => {
             const isSelected = selectedDay === day;
             const mealsForThisDay = menuItems.filter(
-              m => Number(m.day) === day
+              m => (m.planId || '').toLowerCase().trim() === selectedPlanId.toLowerCase().trim()
+                && Number(m.day) === day
             );
-            const count = new Set(
-              mealsForThisDay.map(m => (m.mealType || '').toLowerCase().trim())
-            ).size;
+            const count = mealsForThisDay.length;
 
             return (
               <button
@@ -1012,7 +1005,7 @@ export function AdminMenu() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <span className="text-xs font-black uppercase tracking-wider text-slate-400">
-            Day {selectedDay} Menu
+            Day {selectedDay} Menu &bull; {activePlan.title}
           </span>
           <span className="text-xs text-slate-500">
             Click any meal card to edit or add food
@@ -1081,7 +1074,7 @@ export function AdminMenu() {
                   {foodModalMode === 'edit' ? 'Edit Food Item' : 'Add Food Item'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Shared menu dish for Day {foodForm.day} ({foodForm.mealType}) — shown on every plan
+                  Configure dish for {plans.find(p => p.id === foodForm.planId)?.title || foodForm.planId} on Day {foodForm.day} ({foodForm.mealType})
                 </p>
               </div>
             </div>
@@ -1090,12 +1083,22 @@ export function AdminMenu() {
               {/* Plan & Day Selectors */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Menu Scope</label>
-                  <div className="w-full px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl font-bold text-emerald-800">
-                    All plans
-                  </div>
+                  <label className="block font-bold text-slate-700 mb-1">Target Plan</label>
+                  <select
+                    value={foodForm.planId}
+                    onChange={(e) => setFoodForm({ ...foodForm, planId: e.target.value })}
+                    disabled={foodModalMode === 'edit'}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {foodForm.planId && !plans.some(p => p.id === foodForm.planId) && (
+                      <option value={foodForm.planId}>Unknown plan ({foodForm.planId})</option>
+                    )}
+                    {plans.map(p => (
+                      <option key={p.id} value={p.id}>{p.title}</option>
+                    ))}
+                  </select>
                   <p className="text-[10px] text-slate-400 mt-1 font-mono">
-                    stored once for the shared menu
+                    planId: {foodForm.planId || '—'}
                   </p>
                 </div>
 
