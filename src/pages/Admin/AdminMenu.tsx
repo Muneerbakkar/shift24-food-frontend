@@ -1012,7 +1012,7 @@ export function AdminMenu() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <span className="text-xs font-black uppercase tracking-wider text-slate-400">
-            Day {selectedDay} Menu &bull; Shared by all plans
+            Day {selectedDay} Menu
           </span>
           <span className="text-xs text-slate-500">
             Click any meal card to edit or add food
