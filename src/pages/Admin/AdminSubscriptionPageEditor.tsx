@@ -1220,12 +1220,12 @@ export function AdminSubscriptionPageEditor({
                     </span>
                     {isExplicitSlot && (
                       <span className="ml-auto text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        Slot Price
+                        Slot Total
                       </span>
                     )}
                     {isInheritedSlot && (
                       <span className="ml-auto text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-200">
-                        Slot Rate
+                        Slot Total (auto)
                       </span>
                     )}
                   </div>
@@ -1307,7 +1307,7 @@ export function AdminSubscriptionPageEditor({
                   <h3 className="text-lg font-black text-slate-900">
                     {packageModalMode === 'edit' ? `Edit ${packageForm.title || 'Duration Card'}` : 'Add Duration Card'}
                   </h3>
-                  <p className="text-xs text-slate-500">Manually set card price, duration, discounts, and slot prices</p>
+                  <p className="text-xs text-slate-500">Manually set card price, duration, discounts, and slot totals</p>
                 </div>
               </div>
               <button
@@ -1375,7 +1375,7 @@ export function AdminSubscriptionPageEditor({
                           placeholder="e.g. 2800"
                         />
                       </div>
-                      <span className="text-[10px] text-slate-400 mt-1 block">Full price for 3 meals daily</span>
+                      <span className="text-[10px] text-slate-400 mt-1 block">Full price for the whole card (3 meals/day)</span>
                     </div>
 
                     <div>
@@ -1412,10 +1412,10 @@ export function AdminSubscriptionPageEditor({
                       <div className="pt-3 border-t border-slate-200/80 space-y-3">
                         <div>
                           <span className="text-[11px] font-extrabold text-slate-800 block">
-                            Custom Prices for Different Slots &amp; Meals (₹)
+                            Custom Slot Totals (₹)
                           </span>
                           <span className="text-[10px] text-slate-500 block">
-                            Optionally set custom prices for specific meal counts or individual slots. Leave any blank to scale automatically.
+                            Set the total price for the whole card duration. Leave any blank to scale automatically.
                           </span>
                         </div>
 
@@ -1423,10 +1423,10 @@ export function AdminSubscriptionPageEditor({
                         <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
                             <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
-                              1 Meal / Day Slots
+                              1 Meal / Day Slot Totals
                             </span>
                             <div className="flex items-center gap-2">
-                              <span className="text-[10px] text-slate-400 font-semibold whitespace-nowrap">General 1-Meal Price:</span>
+                              <span className="text-[10px] text-slate-400 font-semibold whitespace-nowrap">General 1-Meal Total:</span>
                               <input
                                 type="number"
                                 min="0"
@@ -1439,7 +1439,7 @@ export function AdminSubscriptionPageEditor({
                           </div>
                           <div className="grid grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Breakfast (₹)</label>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Breakfast total (₹)</label>
                               <input
                                 type="number"
                                 min="0"
@@ -1450,7 +1450,7 @@ export function AdminSubscriptionPageEditor({
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Lunch (₹)</label>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Lunch total (₹)</label>
                               <input
                                 type="number"
                                 min="0"
@@ -1461,7 +1461,7 @@ export function AdminSubscriptionPageEditor({
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Dinner (₹)</label>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Dinner total (₹)</label>
                               <input
                                 type="number"
                                 min="0"
@@ -1478,10 +1478,10 @@ export function AdminSubscriptionPageEditor({
                         <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
                             <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
-                              2 Meals / Day Slots
+                              2 Meals / Day Slot Totals
                             </span>
                             <div className="flex items-center gap-2">
-                              <span className="text-[10px] text-slate-400 font-semibold whitespace-nowrap">General 2-Meal Price:</span>
+                              <span className="text-[10px] text-slate-400 font-semibold whitespace-nowrap">General 2-Meal Total:</span>
                               <input
                                 type="number"
                                 min="0"
@@ -1494,7 +1494,7 @@ export function AdminSubscriptionPageEditor({
                           </div>
                           <div className="grid grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Breakfast &amp; Lunch (₹)</label>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Breakfast &amp; Lunch total (₹)</label>
                               <input
                                 type="number"
                                 min="0"
@@ -1505,7 +1505,7 @@ export function AdminSubscriptionPageEditor({
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Lunch &amp; Dinner (₹)</label>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Lunch &amp; Dinner total (₹)</label>
                               <input
                                 type="number"
                                 min="0"
@@ -1516,7 +1516,7 @@ export function AdminSubscriptionPageEditor({
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Breakfast &amp; Dinner (₹)</label>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-1">Breakfast &amp; Dinner total (₹)</label>
                               <input
                                 type="number"
                                 min="0"
