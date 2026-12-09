@@ -131,7 +131,6 @@ export function AdminSubscriptionPageEditor({
 
   const [mealOptions, setMealOptions] = useState<IMealOption[]>(DEFAULT_MEAL_OPTIONS);
   const [durationOptions, setDurationOptions] = useState<IDurationOption[]>(DEFAULT_DURATION_OPTIONS);
-  const [syncPackagesToAllPlans, setSyncPackagesToAllPlans] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
   // Add Plan Modal State (Choose Your Path card)
@@ -338,80 +337,37 @@ export function AdminSubscriptionPageEditor({
       durationOptions: sortedOptions
     };
 
-    let updatedPlans: AdminPlanConfig[];
-    if (syncPackagesToAllPlans) {
-      updatedPlans = plans.map(p => {
-        if (p.id === activePlan.id) {
-          return updatedPlan;
-        }
-        return {
-          ...p,
-          popular: updatedPlan.popular ? false : p.popular,
-          badge: updatedPlan.popular ? '' : p.badge,
-          durationOptions: sortedOptions
-        };
-      });
-    } else {
-      updatedPlans = plans.map(p => {
-        if (p.id === activePlan.id) {
-          return updatedPlan;
-        }
-        return {
-          ...p,
-          popular: updatedPlan.popular ? false : p.popular,
-          badge: updatedPlan.popular ? '' : p.badge
-        };
-      });
-    }
+    // Duration cards belong to the selected plan only. Saving one plan must
+    // never overwrite another plan's pricing cards.
+    const updatedPlans = plans.map(p => {
+      if (p.id === activePlan.id) return updatedPlan;
+      if (updatedPlan.popular) return { ...p, popular: false, badge: '' };
+      return p;
+    });
 
     onPlansUpdated(updatedPlans);
     saveAdminPlans(updatedPlans);
 
     try {
-      if (syncPackagesToAllPlans) {
-        await Promise.all([
-          updateBackendPlan(activePlan.id, {
-            title: updatedPlan.title,
-            subtitle: updatedPlan.subtitle,
-            pricePerWeek: updatedPlan.pricePerWeek,
-            dailyCommission: updatedPlan.dailyCommission,
-            calories: updatedPlan.calories,
-            description: updatedPlan.description,
-            benefits: updatedPlan.benefits,
-            mealOptions: updatedPlan.mealOptions,
-            durationOptions: updatedPlan.durationOptions,
-            active: updatedPlan.active,
-            popular: updatedPlan.popular,
-            badge: updatedPlan.badge
-          }),
-          ...plans
-            .filter(p => p.id !== activePlan.id)
-            .map(p => updateBackendPlan(p.id, {
-              durationOptions: sortedOptions,
-              ...(updatedPlan.popular ? { popular: false, badge: '' } : {})
-            }))
-        ]);
-      } else {
-        await Promise.all([
-          updateBackendPlan(activePlan.id, {
-            title: updatedPlan.title,
-            subtitle: updatedPlan.subtitle,
-            pricePerWeek: updatedPlan.pricePerWeek,
-            dailyCommission: updatedPlan.dailyCommission,
-            calories: updatedPlan.calories,
-            description: updatedPlan.description,
-            benefits: updatedPlan.benefits,
-            mealOptions: updatedPlan.mealOptions,
-            durationOptions: updatedPlan.durationOptions,
-            active: updatedPlan.active,
-            popular: updatedPlan.popular,
-            badge: updatedPlan.badge
-          }),
-          ...(updatedPlan.popular
-            ? plans.filter(p => p.id !== activePlan.id).map(p => updateBackendPlan(p.id, { popular: false, badge: '' }))
-            : [])
-        ]);
-      }
+      await Promise.all([
+        updateBackendPlan(activePlan.id, {
+          title: updatedPlan.title,
+          subtitle: updatedPlan.subtitle,
+          pricePerWeek: updatedPlan.pricePerWeek,
+          dailyCommission: updatedPlan.dailyCommission,
+          calories: updatedPlan.calories,
+          description: updatedPlan.description,
+          benefits: updatedPlan.benefits,
+          mealOptions: updatedPlan.mealOptions,
+          durationOptions: updatedPlan.durationOptions,
+          active: updatedPlan.active,
+          popular: updatedPlan.popular,
+          badge: updatedPlan.badge
+        }),
+        ...(updatedPlan.popular
+          ? plans.filter(p => p.id !== activePlan.id).map(p => updateBackendPlan(p.id, { popular: false, badge: '' }))
+          : [])
+      ]);
       if (successMsg) toast.success(successMsg);
     } catch {
       if (successMsg) toast.success(`${successMsg} (Saved locally)`);
@@ -443,63 +399,31 @@ export function AdminSubscriptionPageEditor({
       durationOptions: sortedDurationOptions
     };
 
-    let updatedPlans: AdminPlanConfig[];
-    if (syncPackagesToAllPlans) {
-      updatedPlans = plans.map(p => {
-        if (p.id === activePlan.id) return updatedPlan;
-        return {
-          ...p,
-          popular: planForm.popular ? false : p.popular,
-          durationOptions: sortedDurationOptions
-        };
-      });
-    } else {
-      updatedPlans = plans.map(p => {
-        if (p.id === activePlan.id) return updatedPlan;
-        if (planForm.popular) return { ...p, popular: false };
-        return p;
-      });
-    }
+    // The duration cards shown here belong to the selected plan. Other plans
+    // keep their own cards untouched.
+    const updatedPlans = plans.map(p => {
+      if (p.id === activePlan.id) return updatedPlan;
+      if (planForm.popular) return { ...p, popular: false, badge: '' };
+      return p;
+    });
     onPlansUpdated(updatedPlans);
     saveAdminPlans(updatedPlans);
 
     try {
-      if (syncPackagesToAllPlans) {
-        await Promise.all([
-          updateBackendPlan(activePlan.id, {
-            title: updatedPlan.title,
-            subtitle: updatedPlan.subtitle,
-            pricePerWeek: updatedPlan.pricePerWeek,
-            dailyCommission: updatedPlan.dailyCommission,
-            calories: updatedPlan.calories,
-            description: updatedPlan.description,
-            benefits: updatedPlan.benefits,
-            mealOptions: updatedPlan.mealOptions,
-            durationOptions: updatedPlan.durationOptions,
-            active: updatedPlan.active,
-            popular: updatedPlan.popular,
-            badge: updatedPlan.badge
-          }),
-          ...plans
-            .filter(p => p.id !== activePlan.id)
-            .map(p => updateBackendPlan(p.id, { durationOptions: sortedDurationOptions }))
-        ]);
-      } else {
-        await updateBackendPlan(activePlan.id, {
-          title: updatedPlan.title,
-          subtitle: updatedPlan.subtitle,
-          pricePerWeek: updatedPlan.pricePerWeek,
-          dailyCommission: updatedPlan.dailyCommission,
-          calories: updatedPlan.calories,
-          description: updatedPlan.description,
-          benefits: updatedPlan.benefits,
-          mealOptions: updatedPlan.mealOptions,
-          durationOptions: updatedPlan.durationOptions,
-          active: updatedPlan.active,
-          popular: updatedPlan.popular,
-          badge: updatedPlan.badge
-        });
-      }
+      await updateBackendPlan(activePlan.id, {
+        title: updatedPlan.title,
+        subtitle: updatedPlan.subtitle,
+        pricePerWeek: updatedPlan.pricePerWeek,
+        dailyCommission: updatedPlan.dailyCommission,
+        calories: updatedPlan.calories,
+        description: updatedPlan.description,
+        benefits: updatedPlan.benefits,
+        mealOptions: updatedPlan.mealOptions,
+        durationOptions: updatedPlan.durationOptions,
+        active: updatedPlan.active,
+        popular: updatedPlan.popular,
+        badge: updatedPlan.badge
+      });
       toast.success(`Settings for "${updatedPlan.title}" saved successfully!`);
     } catch {
       toast.success(`Saved locally! (Backend offline)`);
@@ -1149,21 +1073,11 @@ export function AdminSubscriptionPageEditor({
               <span>Subscription Duration Cards ({durationOptions.length} Cards)</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Manually edit each card's price, duration (days), discounts, and features.
+              Manually edit each card's price, duration (days), discounts, and features for this plan.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer bg-slate-50 hover:bg-slate-100 px-3 py-2 rounded-xl border border-slate-200 transition-colors mr-1">
-              <input
-                type="checkbox"
-                checked={syncPackagesToAllPlans}
-                onChange={e => setSyncPackagesToAllPlans(e.target.checked)}
-                className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
-              />
-              <span>Apply to all plans</span>
-            </label>
-
             <button
               type="button"
               onClick={handleSaveAll}
